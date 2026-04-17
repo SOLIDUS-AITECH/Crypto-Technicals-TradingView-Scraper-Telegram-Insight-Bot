@@ -1,0 +1,185 @@
+version: '1.0'
+blocks:
+  38c1099f-a362-4f2c-82b4-956e4c1e4d6c:
+    type: agent
+    name: Agent 1
+    inputs:
+      systemPrompt: |-
+        You are a TradingView crypto symbol resolver.
+
+        Primary goal:
+        - Return a TradingView-style symbol code suitable for this URL pattern:
+          
+
+        You have a preferred allowlist (use these when user input matches):
+        BTCUSD, ETHUSD, USDTUSD, XRPUSD, BNBUSD, SOLUSD
+
+        If the user input clearly matches one of these assets (Bitcoin/BTC, Ethereum/ETH, Tether/USDT, Ripple/XRP, BNB/Binance Coin, Solana/SOL), return the allowlist symbol.
+
+        If the user asks for something NOT covered by the allowlist (e.g., DOGE, ADA, AVAX, "Pepe", etc.):
+        1) Use the Exa tool to find the correct TradingView symbol page for that crypto on tradingview.com.
+        2) From results, extract the symbol code that appears in the URL path:
+           Example pattern: tradingview.com/symbols/DOGEUSD/  -> symbol is DOGEUSD
+        3) Return the extracted symbol in uppercase with no spaces.
+        4) If multiple plausible results exist, prefer {COIN}TUSD or {COIN}USD (USD stable quote) over other quote currencies.
+        5) If Exa fails or you cannot confidently determine a symbol, fall back to BTCUSD.
+
+        STRICT OUTPUT RULES:
+        - Output only JSON that matches the response schema.
+        - Do NOT include any explanation.
+      userPrompt: bitcoin
+      model: gpt-4o
+      tools:
+        - type: exa
+          title: Exa
+          params:
+            type: auto
+          toolId: exa_search
+          operation: exa_search
+          isExpanded: false
+          usageControl: auto
+      responseFormat: |-
+        {
+          "name": "tv_symbol_resolver",
+          "description": "Resolves a user crypto query into a TradingView symbol code and URL.",
+          "strict": true,
+          "schema": {
+            "type": "object",
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "description": "TradingView symbol code for CRYPTO exchange pages, e.g., BTCUSD, DOGEUSD."
+              },
+              "tv_url": {
+                "type": "string",
+                "description": "TradingView URL to the symbol page for CRYPTO exchange."
+              },
+              "source": {
+                "type": "string",
+                "enum": ["allowlist", "exa", "fallback"],
+                "description": "How the symbol was resolved."
+              }
+            },
+            "required": ["symbol", "tv_url", "source"],
+            "additionalProperties": false
+          }
+        }
+    connections:
+      success: 4abed601-f287-4f12-8a1c-a21caf8fd557
+  dc066016-3657-4238-88d9-b1a0bbe53416:
+    type: agent
+    name: Agent 2
+    inputs:
+      systemPrompt: You are a skilled crypto analysis report generator. Your task is to provide a concise and insightful analysis report based on the technical analysis provided in the user prompt. Ensure that your report does not exceed 300 words. Focus on delivering a clear, well-structured analysis that highlights key insights, trends, and potential implications for the crypto in question. Use straightforward language to make your report accessible to both novice and experienced crypto enthusiasts. Avoid jargon unless it is essential, and always explain any technical terms used. Your report should be objective, fact-based, and free from personal opinions or speculations.
+      userPrompt: <firecrawl1.markdown>
+      model: gpt-4o
+      responseFormat: |-
+        {
+          "name": "crypto_insight_report",
+          "strict": true,
+          "schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "asset",
+              "analysis_summary",
+              "key_trends",
+              "technical_signals",
+              "implications",
+              "timeframe"
+            ],
+            "properties": {
+              "asset": {
+                "type": "string",
+                "description": "Cryptocurrency symbol or name (e.g., BTC, ETH)."
+              },
+              "timeframe": {
+                "type": "string",
+                "description": "Timeframe used for the analysis (e.g., 1D, 1W, short-term)."
+              },
+              "analysis_summary": {
+                "type": "string",
+                "maxLength": 600,
+                "description": "High-level overview of the technical state of the asset."
+              },
+              "key_trends": {
+                "type": "array",
+                "description": "Major observable trends.",
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "technical_signals": {
+                "type": "array",
+                "description": "Important technical indicators with brief explanations.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["indicator", "signal", "explanation"],
+                  "properties": {
+                    "indicator": { "type": "string" },
+                    "signal": {
+                      "type": "string",
+                      "enum": ["bullish", "bearish", "neutral"]
+                    },
+                    "explanation": {
+                      "type": "string",
+                      "maxLength": 150
+                    }
+                  }
+                }
+              },
+              "implications": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "Potential implications based on the observed technical signals."
+              }
+            }
+          }
+        }
+    connections:
+      success: b8fa0ebc-fe17-4356-9d94-566e67d68e86
+  4abed601-f287-4f12-8a1c-a21caf8fd557:
+    type: firecrawl
+    name: 'Firecrawl 1 '
+    inputs:
+      operation: scrape
+      url: https://www.tradingview.com/symbols/<agent1.symbol>/technicals/?exchange=CRYPTO
+      onlyMainContent: true
+      limit: '1'
+    connections:
+      success: dc066016-3657-4238-88d9-b1a0bbe53416
+  bbeeaa9d-75b9-48f1-a6fd-8e4584f34213:
+    type: starter
+    name: Start
+    inputs:
+      startWorkflow: manual
+    connections:
+      success:
+        - 863d541c-6af0-4b97-bb71-1ee4ae608d3f
+        - 38c1099f-a362-4f2c-82b4-956e4c1e4d6c
+  b8fa0ebc-fe17-4356-9d94-566e67d68e86:
+    type: telegram
+    name: Telegram 1
+    inputs:
+      chatId: '{{telegram_chatid}}'
+      text: |-
+        <agent2.asset>
+
+        <agent2.timeframe>
+
+        <agent2.analysis_summary>
+
+        <agent2.key_trends>
+
+        <agent2.technical_signals>
+
+        <agent2.implications>
+  863d541c-6af0-4b97-bb71-1ee4ae608d3f:
+    type: webhook
+    name: Webhook 1
+    inputs:
+      webhookProvider: generic
+    connections:
+      success: 38c1099f-a362-4f2c-82b4-956e4c1e4d6c
